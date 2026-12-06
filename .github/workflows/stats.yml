@@ -1,0 +1,40 @@
+# Rebuilds the NFL stats every 3 hours and posts them on this page's "latest" release, where Stat Desk downloads them.
+name: Update stats
+on:
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency: { group: stats, cancel-in-progress: false }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: pip install pandas numpy pyarrow
+      - name: Keep past seasons' downloads between runs
+        uses: actions/cache@v4
+        with:
+          path: raw
+          key: nfl-raw-${{ github.run_id }}
+          restore-keys: nfl-raw-
+      - name: Build the stats
+        run: mkdir -p data && python scripts/update_data.py
+      - name: Build this season's play-by-play
+        run: node scripts/build_plays.js
+        continue-on-error: true
+      - run: python scripts/make_manifest.py
+      - name: Post them (manifest last, so a download never sees a half-posted set)
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "Latest stats" --notes "Rebuilt every 3 hours from nflverse (CC BY 4.0)."
+          for f in data/snapshot.json data/fantasy.json data/plays.json; do [ -f "$f" ] && gh release upload latest "$f" --clobber; done
+          gh release upload latest manifest.json --clobber
