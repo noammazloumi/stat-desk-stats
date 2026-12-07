@@ -31,6 +31,8 @@ jobs:
       - name: Build this season's play-by-play
         run: node scripts/build_plays.js
         continue-on-error: true
+      - name: Refuse stats that fail the accuracy checks (records add up, known numbers right)
+        run: node -e "const V=require('./lib/verify.js');const w=V.invariants(require('./data/snapshot.json'));if(w.length){console.log('Not posting:',w);process.exit(1)}console.log('Accuracy checks passed')"
       - run: python scripts/make_manifest.py
       - name: Post them (manifest last, so a download never sees a half-posted set)
         env: { GH_TOKEN: "${{ github.token }}" }
